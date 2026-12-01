@@ -40,6 +40,17 @@
 
 ---
 
+## Bu SVN destekli fork hakkında
+
+Bu depo, Alibaba OpenCodeReview projesinin SVN destekli bir forkudur. Git inceleme özelliklerini korur ve SVN çalışma kopyası ile geçmiş revizyon incelemelerini ekler.
+
+[GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/latest) · [npm](https://www.npmjs.com/package/@smallfishworld/open-code-review-svn)
+
+```bash
+npm install -g @smallfishworld/open-code-review-svn@svn
+ocr review --repo /path/to/svn-working-copy --preview
+```
+
 ## Open Code Review nedir?
 
 Open Code Review, yapay zekâ destekli bir kod inceleme komut satırı aracıdır. Alibaba Group'un kurum içi resmî yapay zekâ kod inceleme asistanı olarak doğdu; son iki yılda on binlerce geliştiriciye hizmet verip milyonlarca kod hatası tespit etti. Büyük ölçekte kapsamlı doğrulamadan sonra topluluk için açık kaynaklı bir projeye dönüştürdük. Başlamak için bir model uç noktası yapılandırmanız yeterlidir.
@@ -123,7 +134,7 @@ Becerileri Claude Code, Codex, Cursor, Kimi Code veya Agent Skills destekleyen v
 npx skills add alibaba/open-code-review
 ```
 
-Beceriler, ortam izinlerine bağlı olarak eksikse `ocr` kurması için ajanınızı yönlendirir. Önceden `npm install -g @alibaba-group/open-code-review` ile de kurabilirsiniz. Eklenti veya elle kurulum için [ajana özel kurulum kılavuzuna](../../plugins/open-code-review/README.md) bakın ya da [`skills/`](../../skills/) içindeki istediğiniz klasörleri ajanınızın beceri dizinine kopyalayın.
+Beceriler, ortam izinlerine bağlı olarak eksikse `ocr` kurması için ajanınızı yönlendirir. Önceden `npm install -g @smallfishworld/open-code-review-svn@svn` ile de kurabilirsiniz. Eklenti veya elle kurulum için [ajana özel kurulum kılavuzuna](../../plugins/open-code-review/README.md) bakın ya da [`skills/`](../../skills/) içindeki istediğiniz klasörleri ajanınızın beceri dizinine kopyalayın.
 
 #### 2. İnceleme modunu seçin
 
@@ -143,7 +154,7 @@ Yerel OCR modu için `ocr config provider` ve `ocr config model` ile bir kez sa�
 #### Kurulum
 
 ```bash
-npm install -g @alibaba-group/open-code-review
+npm install -g @smallfishworld/open-code-review-svn@svn
 ```
 
 Kurulumdan sonra `ocr` komutunu herhangi bir dizinde çalıştırabilirsiniz.
@@ -204,6 +215,18 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+### SVN incelemesi: çalışma kopyası, tek revizyon ve revizyon aralığı
+
+```bash
+cd /path/to/svn-working-copy
+ocr review --preview
+ocr review
+ocr review --commit 1234 --preview
+ocr review --from 1200 --to 1234 --preview --format json
+```
+
+SVN 1.9 veya üstü gerekir. `--preview` LLM çağrısı yapmadan dosya seçimini gösterir. Revizyonlar pozitif ondalık sayılardır; aralıkta `--from` ve `--to` birlikte belirtilmelidir. Sürümlenmemiş dosyalar `svn add` ile eklenene kadar atlanır. SVN için `--analysis` ve `--resume` desteklenmez.
 
 ## Belgeler
 

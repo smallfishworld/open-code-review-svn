@@ -40,6 +40,17 @@
 
 ---
 
+## À propos de ce fork compatible SVN
+
+Ce dépôt est un fork du projet Alibaba OpenCodeReview qui prend en charge SVN. Il conserve les fonctionnalités de révision Git et ajoute la révision des copies de travail et des révisions historiques SVN.
+
+[GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/latest) · [npm](https://www.npmjs.com/package/@smallfishworld/open-code-review-svn)
+
+```bash
+npm install -g @smallfishworld/open-code-review-svn@svn
+ocr review --repo /path/to/svn-working-copy --preview
+```
+
 ## Qu'est-ce que c'est Open Code Review?
 
 Open Code Review est un outil CLI de révision de code basé sur l'IA. À l'origine, il s'agissait de l'assistant officiel de révision de code par IA utilisé en interne par le groupe Alibaba. Au cours des deux dernières années, il a aidé des dizaines de milliers de développeurs et identifié des millions de défauts de code. Après une validation approfondie à très grande échelle, nous l'avons transformé en projet open source destiné à la communauté. Il vous suffit de configurer le point d'accès au modèle pour commencer.
@@ -123,7 +134,7 @@ Exécutez la commande depuis le répertoire du projet que vous souhaitez examine
 npx skills add alibaba/open-code-review
 ```
 
-La compétence guide votre agent pour installer `ocr` s'il n'est pas présent, sous réserve des autorisations de votre environnement. Vous pouvez également l'installer à l'avance à l'aide de `npm install -g @alibaba-group/open-code-review`. Vous préférez un plugin ou une installation manuelle ? Consultez le [Guide de configuration spécifique à l'agent](../../plugins/open-code-review/README.md), ou copiez les dossiers souhaités depuis [`skills/`](../../skills/) vers le répertoire des compétences de votre agent.
+La compétence guide votre agent pour installer `ocr` s'il n'est pas présent, sous réserve des autorisations de votre environnement. Vous pouvez également l'installer à l'avance à l'aide de `npm install -g @smallfishworld/open-code-review-svn@svn`. Vous préférez un plugin ou une installation manuelle ? Consultez le [Guide de configuration spécifique à l'agent](../../plugins/open-code-review/README.md), ou copiez les dossiers souhaités depuis [`skills/`](../../skills/) vers le répertoire des compétences de votre agent.
 
 #### 2. Choisissez un mode de révision
 
@@ -143,7 +154,7 @@ Pour le mode natif, configurez un fournisseur une seule fois à l'aide de `ocr c
 #### Installer
 
 ```bash
-npm install -g @alibaba-group/open-code-review
+npm install -g @smallfishworld/open-code-review-svn@svn
 ```
 
 Une fois l'installation terminée, la commande `ocr` est disponible au niveau global.
@@ -204,6 +215,18 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+### Révision SVN : copie de travail, révision unique et plage de révisions
+
+```bash
+cd /path/to/svn-working-copy
+ocr review --preview
+ocr review
+ocr review --commit 1234 --preview
+ocr review --from 1200 --to 1234 --preview --format json
+```
+
+SVN 1.9 ou une version ultérieure est requis. `--preview` affiche les fichiers sélectionnés sans appeler de LLM. Les révisions sont des entiers décimaux positifs ; une plage exige `--from` et `--to`. Les fichiers non versionnés sont ignorés jusqu’à leur ajout avec `svn add`. Les options `--analysis` et `--resume` ne sont pas prises en charge pour SVN.
 
 ## Documentation
 

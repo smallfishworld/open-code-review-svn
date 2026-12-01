@@ -40,6 +40,17 @@
 
 ---
 
+## Giới thiệu bản fork hỗ trợ SVN
+
+Kho mã này là bản fork của Alibaba OpenCodeReview có hỗ trợ SVN. Bản fork giữ nguyên tính năng rà soát Git và bổ sung rà soát bản sao làm việc cũng như các phiên bản lịch sử SVN.
+
+[GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/latest) · [npm](https://www.npmjs.com/package/@smallfishworld/open-code-review-svn)
+
+```bash
+npm install -g @smallfishworld/open-code-review-svn@svn
+ocr review --repo /path/to/svn-working-copy --preview
+```
+
 ## Open Code Review là gì?
 
 Open Code Review là công cụ CLI rà soát mã nguồn (code review) bằng AI. Nó khởi nguồn là trợ lý rà soát mã bằng AI chính thức dùng nội bộ tại Alibaba Group — trong hai năm qua, nó đã phục vụ hàng chục nghìn lập trình viên và phát hiện hàng triệu lỗi trong mã nguồn. Sau khi được kiểm chứng kỹ lưỡng ở quy mô lớn, chúng tôi đã ươm tạo nó thành một dự án mã nguồn mở cho cộng đồng. Chỉ cần cấu hình một đầu mối mô hình (model endpoint) là có thể bắt đầu.
@@ -120,7 +131,7 @@ Chạy trong dự án bạn muốn rà soát, sau đó chọn các skill bạn c
 npx skills add alibaba/open-code-review
 ```
 
-Các skill sẽ hướng dẫn agent của bạn cài đặt `ocr` nếu nó chưa có, tùy thuộc vào quyền của môi trường của bạn. Bạn cũng có thể cài đặt trước bằng `npm install -g @alibaba-group/open-code-review`. Muốn cài qua plugin hoặc cài thủ công? Xem [hướng dẫn thiết lập theo từng agent](../../plugins/open-code-review/README.md), hoặc sao chép các thư mục mong muốn từ [`skills/`](../../skills/) vào thư mục skill của agent của bạn.
+Các skill sẽ hướng dẫn agent của bạn cài đặt `ocr` nếu nó chưa có, tùy thuộc vào quyền của môi trường của bạn. Bạn cũng có thể cài đặt trước bằng `npm install -g @smallfishworld/open-code-review-svn@svn`. Muốn cài qua plugin hoặc cài thủ công? Xem [hướng dẫn thiết lập theo từng agent](../../plugins/open-code-review/README.md), hoặc sao chép các thư mục mong muốn từ [`skills/`](../../skills/) vào thư mục skill của agent của bạn.
 
 #### 2. Chọn chế độ rà soát
 
@@ -140,7 +151,7 @@ Các skill sẽ hướng dẫn agent của bạn cài đặt `ocr` nếu nó ch�
 #### Cài đặt
 
 ```bash
-npm install -g @alibaba-group/open-code-review
+npm install -g @smallfishworld/open-code-review-svn@svn
 ```
 
 Sau khi cài đặt, lệnh `ocr` có thể dùng trên toàn hệ thống.
@@ -201,6 +212,18 @@ ocr review --format json --output result.json
 ocr delegate preview
 ocr delegate rule src/main.go src/handler.go
 ```
+
+### Rà soát SVN: bản sao làm việc, phiên bản đơn và khoảng phiên bản
+
+```bash
+cd /path/to/svn-working-copy
+ocr review --preview
+ocr review
+ocr review --commit 1234 --preview
+ocr review --from 1200 --to 1234 --preview --format json
+```
+
+Cần SVN 1.9 trở lên. `--preview` hiển thị các tệp được chọn mà không gọi LLM. Số phiên bản phải là số nguyên thập phân dương; khoảng phiên bản cần cả `--from` và `--to`. Các tệp chưa được quản lý phiên bản sẽ bị bỏ qua cho đến khi chạy `svn add`. SVN không hỗ trợ `--analysis` và `--resume`.
 
 ## Tài liệu
 
