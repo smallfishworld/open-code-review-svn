@@ -35,7 +35,7 @@
   <a href="#supported-agents"><img alt="Kimi Code" src="https://img.shields.io/badge/Kimi_Code-supported-blueviolet.svg" /></a>
 </p>
 <p align="center">
-  English | <a href="docs/i18n/README.zh-CN.md">简体中文</a> | <a href="docs/i18n/README.ja-JP.md">日本語</a> | <a href="docs/i18n/README.ko-KR.md">한국어</a> | <a href="docs/i18n/README.ru-RU.md">Русский</a>
+  English | <a href="docs/i18n/README.zh-CN.md">简体中文</a> | <a href="docs/i18n/README.ja-JP.md">日本語</a> | <a href="docs/i18n/README.ko-KR.md">한국어</a> | <a href="docs/i18n/README.ru-RU.md">Русский</a> | <a href="docs/i18n/README.tr-TR.md">Türkçe</a> | <a href="docs/i18n/README.fr-FR.md">Français</a> | <a href="docs/i18n/README.vi-VN.md">Tiếng Việt</a>
 </p>
 
 ---
@@ -117,10 +117,42 @@ The agent's strengths are concentrated where they matter most — dynamic decisi
 
 ## How to Use
 
+<a id="supported-platforms"></a>
+
 ### Prerequisites
 
+- **Operating system:** Windows, macOS, or Linux.
 - **Git >= 2.41** — Required for Git workspace, range, and commit reviews.
 - **SVN >= 1.9** — Required for SVN working-copy and historical revision reviews (Git is not needed for SVN diff generation).
+
+<a id="supported-agents"></a>
+
+### Agent Skills
+
+Use the skills in Claude Code, Codex, Cursor, Kimi Code, or another agent that supports Agent Skills and can run local commands. Both modes require **Git >= 2.41** and the **`ocr` CLI**; only native mode requires an OCR model provider.
+
+#### 1. Install the Skills
+
+Run in the project you want to review, then select the skills you need and your agent in the installer:
+
+```bash
+npx skills add alibaba/open-code-review
+```
+
+The skills guide your agent to install `ocr` if it is missing, subject to your environment's permissions. You can also install it ahead of time with `npm install -g @alibaba-group/open-code-review`. Prefer a plugin or manual installation? See the [agent-specific setup guide](plugins/open-code-review/README.md), or copy the desired folders from [`skills/`](skills/) into your agent's skill directory.
+
+#### 2. Choose a Review Mode
+
+| | Native mode | Delegation mode |
+|---|---|---|
+| Skill | [`open-code-review`](skills/open-code-review/SKILL.md) | [`open-code-review-delegate`](skills/open-code-review-delegate/SKILL.md) |
+| Who reviews? | OCR's specialized review agent and pipeline | Your current coding agent, following OCR's review pipeline and guardrails |
+| Model and authentication | OCR's own provider configuration | Your host agent's existing model and authentication |
+| Choose it when | You have a model endpoint for OCR and want its full review pipeline | You have no separate API key, or want to use your existing agent subscription/setup |
+
+**No separate key? Start with delegation mode.** It skips OCR provider setup, not the host agent's own authentication, usage limits, or costs. A host-agent subscription is not automatically an API credential for native mode. In delegation mode, OCR's CLI and skill together provide the review pipeline and guardrails: file selection, rule resolution, coverage requirements, and structured reporting. The host agent performs analysis, positioning, and reporting within that workflow; it does not run OCR's full native pipeline.
+
+For native mode, configure a provider once with `ocr config provider` and `ocr config model`. Authentication depends on the provider; see [Configuration](https://open-codereview.ai/docs/configuration).
 
 ### CLI
 
@@ -128,7 +160,7 @@ The agent's strengths are concentrated where they matter most — dynamic decisi
 
 ```bash
 # Install the tested fork release
-npm install -g @smallfishworld/open-code-review-svn@1.13.8-svn.1
+npm install -g @smallfishworld/open-code-review-svn@1.14.5-svn.1
 
 # Or track the moving SVN release tag
 npm install -g @smallfishworld/open-code-review-svn@svn
@@ -136,9 +168,9 @@ npm install -g @smallfishworld/open-code-review-svn@svn
 
 After installation, the `ocr` command is available globally.
 
-For offline installation, download the matching Windows, macOS, or Linux binary (and `sha256sum.txt`) from the [fork's GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.13.8-svn.1). General upstream installation documentation is available at [Installation](https://open-codereview.ai/docs/installation); its upstream npm package is **not** this SVN-enabled fork.
+For offline installation, download the matching Windows, macOS, or Linux binary (and `sha256sum.txt`) from the [fork's GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.14.5-svn.1). General upstream installation documentation is available at [Installation](https://open-codereview.ai/docs/installation); its upstream npm package is **not** this SVN-enabled fork.
 
-**Linux x86_64 fully offline archive:** [linux-x86-64-offline.tar.gz](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.13.8-svn.1/linux-x86-64-offline.tar.gz) ([SHA-256](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.13.8-svn.1/sha256sum.txt)). Download on an internet-connected computer, transfer both files to your offline Linux machine, then run:
+**Linux x86_64 fully offline archive:** [linux-x86-64-offline.tar.gz](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.14.5-svn.1/linux-x86-64-offline.tar.gz) ([SHA-256](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.14.5-svn.1/sha256sum.txt)). Download on an internet-connected computer, transfer both files to your offline Linux machine, then run:
 
 ```bash
 grep 'linux-x86-64-offline.tar.gz' sha256sum.txt | sha256sum -c -
@@ -165,7 +197,7 @@ ocr config provider          # Select a built-in provider or add a custom one
 ocr config model             # Pick a model for the active provider
 ```
 
-![Provider setup](imgs/providers.jpg)
+![Model providers](imgs/providers.jpg)
 
 The interactive UI guides you through provider selection, API key entry, and model configuration, then automatically tests connectivity.
 
@@ -191,7 +223,10 @@ ocr review --repo /path/to/svn-working-copy --from 1200 --to 1234
 # SVN preview (no LLM call)
 ocr review --repo /path/to/svn-working-copy --commit 1234 --preview
 
-# Git branch range — compare from merge-base to feature-branch
+# Current branch — review changes since it diverged from main (--to defaults to HEAD)
+ocr review --from main
+
+# Branch range — reviews feature-branch's changes since it diverged from main (merge-base mode)
 ocr review --from main --to feature-branch
 
 # Git single commit
@@ -256,7 +291,7 @@ ocr review --repo /path/to/svn-working-copy --commit 1234
 - Upstream v1.13.8 removes the CLI `--tools` override. Configure tool availability through the supported review template configuration instead; `--max-tools` limits the request budget and does not select individual tools.
 - Git-style `--resume` of historical reviews is **not a supported SVN workflow**. Git `--commit` and `--from`/`--to` continue to accept Git refs with their original Git semantics.
 
-See the [fork's source-level CLI reference](pages/src/content/docs/en/cli-reference.md) and [v1.13.8-svn.1 binaries](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.13.8-svn.1).
+See the [fork's source-level CLI reference](pages/src/content/docs/en/cli-reference.md) and [v1.14.5-svn.1 binaries](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.14.5-svn.1).
 
 ## Documentation
 

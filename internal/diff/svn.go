@@ -73,7 +73,7 @@ func (p *Provider) getSVNWorkspaceDiffSet(ctx context.Context) (DiffSet, error) 
 	if err != nil {
 		return DiffSet{}, err
 	}
-	return p.partitionDiffs(diffs), nil
+	return partitionDiffs(diffs, nil), nil
 }
 
 func convertSVNDiff(input string, statuses map[string]string) string {
@@ -166,7 +166,7 @@ func (p *Provider) getSVNRevisionDiffSet(ctx context.Context) (DiffSet, error) {
 	if err != nil {
 		return DiffSet{}, err
 	}
-	return p.partitionDiffs(diffs), nil
+	return partitionDiffs(diffs, GitignorePatterns(p.loadGitignorePatterns())), nil
 }
 
 // ReadSVNRevisionFile reads content as it was in the specified repository

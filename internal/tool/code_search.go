@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,7 +128,12 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool, usePerlRegexp bool, noIndex bool, pathspec []string) []string {
 	// core.quotepath=false reports non-ASCII paths literally instead of as
 	// quoted octal escapes, which file_read cannot open.
-	cmdArgs := []string{"--no-pager", "-c", "core.quotepath=false", "grep"}
+	//
+	// -I keeps binary files out of the match set. Without it git answers a
+	// binary hit with "Binary file <path> matches", a line with no line number
+	// that the parser below drops, so a search whose hits are all binary would
+	// return an empty result instead of the documented no-match string.
+	cmdArgs := []string{"--no-pager", "-c", "core.quotepath=false", "grep", "-I"}
 
 	if noIndex {
 		// Non-git directory: search the working tree directly while still
@@ -173,12 +179,7 @@ func (p *CodeSearchProvider) buildGrepArgs(searchText string, caseSensitive bool
 
 func hasTraversalPathComponent(pathspec string) bool {
 	norm := strings.ReplaceAll(pathspec, "\\", "/")
-	for _, part := range strings.Split(norm, "/") {
-		if part == ".." {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(norm, "/"), "..")
 }
 
 func (p *CodeSearchProvider) runGitGrep(parentCtx context.Context, cmdArgs []string) (string, string, error) {
@@ -246,6 +247,9 @@ func (p *CodeSearchProvider) gitGrep(ctx context.Context, searchText string, cas
 			trimmedErr := trimGitUsage(errStr, exitCode)
 			if trimmedErr == "" {
 				return "", fmt.Errorf("git grep failed: %w", err)
+			}
+			if usePerlRegexp && exitCode == 128 && isPerlRegexpCompileError(trimmedErr) {
+				trimmedErr += `; fix the regular expression (e.g. use \( for a literal opening parenthesis), or set use_perl_regexp=false to search for the entire text literally`
 			}
 			return "", fmt.Errorf("git grep failed: %w: %s", err, trimmedErr)
 		}
@@ -430,4 +434,20 @@ func (p *CodeSearchProvider) svnGrep(parent context.Context, term string, caseSe
 		return fmt.Sprintf("Note: Showing the first %d of %d matches. Some files are partially shown or omitted entirely. Narrow file_patterns to see the rest.\n", gitGrepMaxCount, totalMatches) + output.String(), nil
 	}
 	return output.String(), nil
+}
+
+func isPerlRegexpCompileError(stderr string) bool {
+	for line := range strings.SplitSeq(stderr, "\n") {
+		line = strings.Replace(line, "\uFF1A", ":", 1)
+		_, diagnostic, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		diagnostic = strings.TrimSpace(diagnostic)
+		if strings.HasPrefix(diagnostic, "-e option, '") ||
+			strings.HasPrefix(diagnostic, "pcre2_compile failed") {
+			return true
+		}
+	}
+	return false
 }
