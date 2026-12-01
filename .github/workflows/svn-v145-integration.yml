@@ -1,0 +1,134 @@
+name: SVN v1.14.5 integration verification
+on:
+  push:
+    branches: ['ci/svn-v1.14.5-integration']
+permissions:
+  contents: write
+concurrency:
+  group: svn-v145-integration
+  cancel-in-progress: false
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Merge pinned upstream and resolve SVN compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout --detach fe06445e44fa1d78b8b4de63f103d29395328a64
+          git remote add upstream https://github.com/alibaba/open-code-review.git
+          git fetch upstream tag v1.14.5
+          test "$(git rev-parse 'v1.14.5^{commit}')" = de86a3b8461833376ede9c1ad03cf267d9056432
+          if ! git merge --no-commit --no-ff v1.14.5; then
+            git diff --name-only --diff-filter=U
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          def fix(f,fn):
+              p=Path(f)
+              i=[0]
+              def sub(m):
+                  i[0]+=1
+                  return fn(i[0],m[1],m[2])
+              s,n=re.subn(r'^<<<<<<< HEAD\n(.*?)^=======\n(.*?)^>>>>>>> v1\.14\.5\n',sub,p.read_text(),flags=re.M|re.S)
+              if n==0: raise RuntimeError('Expected conflict: '+f)
+              p.write_text(s)
+          for f in ['README.md','docs/i18n/README.zh-CN.md']:
+              fix(f,lambda i,a,b: b.splitlines(keepends=True)[0]+a if i==1 else a.rsplit('\n# ',1)[0]+'\n\n'+b)
+          fix('cmd/opencodereview/review_cmd.go',lambda i,a,b:b.replace('\tconcurrency             int\n','\tconcurrency             int\n\tllmMaxConcurrency int\n'))
+          fix('cmd/opencodereview/shared_flags.go',lambda i,a,b:a+b)
+          fix('cmd/opencodereview/output.go',lambda i,a,b:b)
+          p=Path('cmd/opencodereview/output.go')
+          s=p.read_text().replace('analysis ...*analysisOutput','extras ...any').replace('payload.ToolCalls = newJSONToolCalls(toolCalls, toolFailures, toolDurations...)','var analysis *analysisOutput\n var toolDurations []map[string]int64\n for _, extra := range extras {\n switch v := extra.(type) {\n case *analysisOutput: analysis = v\n case map[string]int64: toolDurations = append(toolDurations, v)\n }\n }\n payload.ToolCalls = newJSONToolCalls(toolCalls, toolFailures, toolDurations...)').replace('if len(analysis) > 0 && analysis[0] != nil {\n\t\tcombined := analysis[0]','if analysis != nil {\n\t\tcombined := analysis')
+          p.write_text(s)
+          fix('cmd/opencodereview/shared.go',lambda i,a,b:b if i==1 else b.replace('groups, analysis)','groups, analysis, durations)'))
+          p=Path('cmd/opencodereview/shared.go')
+          s=p.read_text().replace('var durations []map[string]int64','var durations map[string]int64').replace('durations = append(durations, p.ToolDurations())','durations = p.ToolDurations()')
+          start=s.index('\tisGit, probeErr := probeGitDir(absPath)')
+          end=s.index('\t// #287:',start)
+          s=s[:start]+'''\tisGit, probeErr := probeGitDir(absPath)
+           if !isGit && requireGit {
+            // Discover SVN independently of Git, including when Git is not installed.
+            for candidate := absPath; ; candidate = filepath.Dir(candidate) {
+             root, svnErr := exec.Command("svn", "info", "--show-item", "wc-root", candidate).Output()
+             if svnErr == nil && strings.TrimSpace(string(root)) != "" {
+              return strings.TrimSpace(string(root)), false, nil
+             }
+             if filepath.Dir(candidate) == candidate { break }
+            }
+            if probeErr != nil { return "", false, probeErr }
+            return "", false, fmt.Errorf("%s is not a git repository or SVN working copy", absPath)
+           }
+          '''+s[end:]
+          p.write_text(s)
+          fix('internal/diff/git.go',lambda i,a,b:a.split('\t\t// The stderr')[0])
+          fix('internal/tool/code_search.go',lambda i,a,b:a+b if i==1 else a+'}\n\n'+b)
+          p=Path('internal/diff/svn.go')
+          p.write_text(p.read_text().replace('p.partitionDiffs(diffs)', 'partitionDiffs(diffs, nil)', 1).replace('p.partitionDiffs(diffs)', 'partitionDiffs(diffs, GitignorePatterns(p.loadGitignorePatterns()))', 1))
+          p=Path('cmd/opencodereview/review_cmd.go')
+          old='\t// Security (#112): reject ref-option injection before any git invocation.'
+          p.write_text(p.read_text().replace(old,'\tif !cc.IsGitRepo && (opts.analysis || opts.resume != "") {\n\t\treturn fmt.Errorf("SVN reviews do not yet support --analysis or --resume")\n\t}\n\n'+old,1))
+          for f in ['README.md','docs/i18n/README.zh-CN.md','.github/workflows/svn-self-test.yml','.github/workflows/release.yml']:
+              p=Path(f)
+              p.write_text(p.read_text().replace('1.13.8-svn.1','1.14.5-svn.1').replace('\n\n\n# Current branch','\n\n# Current branch').replace('\n\n\n# 当前分支','\n\n# 当前分支'))
+          p=Path('CHANGELOG-SVN.md')
+          p.write_text(p.read_text().replace('# SVN Fork Changelog\n','# SVN Fork Changelog\n\n## v1.14.5-svn.1\n\n- Synchronize official v1.14.5 while retaining SVN workspace and revision reviews, comparison-side code tools, and LLM concurrency limits.\n- Adapt SVN diff filtering to the upstream partitioning API. Retain upstream Git analysis and tool duration metrics.\n- SVN `--analysis` and `--resume` remain unsupported; reject them explicitly rather than running Git-only code.\n- Preserve the scoped npm package and six platform packages.\n',1))
+          PY
+          git add -u
+          test -z "$(git diff --name-only --diff-filter=U)"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install SVN and verify formatting
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y subversion
+          gofmt -s -w cmd/opencodereview/{output,review_cmd,shared,shared_flags}.go internal/{diff/git,diff/svn,tool/code_search}.go
+          git add -u
+          git diff --cached --check
+          test -z "$(gofmt -s -l .)"
+          git commit -m 'feat(svn): synchronize upstream v1.14.5 with SVN support'
+          git show --no-patch --format='%H %T %P'
+      - name: Build and real SVN integration test
+        run: |
+          go build -o /tmp/ocr-svn ./cmd/opencodereview
+          bash scripts/test-svn-real-repo.sh /tmp/ocr-svn
+          go test -count=1 -v ./cmd/opencodereview -run TestSVN
+          go test -count=1 -v ./internal/tool -run TestSVN
+      - name: Full Go regression suite
+        run: |
+          go test -count=1 ./...
+          go vet ./...
+          cd acp
+          go test -count=1 ./...
+      - name: Node and release contract regression
+        run: |
+          npm run test:github-actions
+          npm run test:update
+          npm run test:launcher
+          bash scripts/verify-action-pins.sh
+          bash scripts/verify-license.sh
+      - name: Verify distribution
+        run: |
+          set -euo pipefail
+          for os in linux windows darwin; do
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -o "/tmp/ocr-$os-$arch" ./cmd/opencodereview
+            done
+          done
+          bash scripts/package-linux-offline.sh /tmp/ocr-svn /tmp 1.14.5-svn.1
+          test -s /tmp/linux-x86-64-offline.tar.gz
+      - name: Push validated integration branch
+        run: |
+          git push origin HEAD:refs/heads/sync/upstream-v1.14.5-svn
