@@ -1,5 +1,12 @@
 # SVN Fork Changelog
 
+## v1.14.5-svn.1
+
+- Synchronize official v1.14.5 while retaining SVN workspace and revision reviews, comparison-side code tools, and LLM concurrency limits.
+- Adapt SVN diff filtering to the upstream partitioning API. Retain upstream Git analysis and tool duration metrics.
+- SVN `--analysis` and `--resume` remain unsupported; reject them explicitly rather than running Git-only code.
+- Preserve the scoped npm package and six platform packages.
+
 ## v1.13.8-svn.1
 
 ### Upstream synchronization
