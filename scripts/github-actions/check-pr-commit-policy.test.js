@@ -446,6 +446,7 @@ test("workflow preserves trust boundaries and runs the exported policy", async (
   assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(workflow, /persist-credentials: false/);
   assert.doesNotMatch(workflow, /^\s+sparse-checkout(?:-cone-mode)?:/m);
+  assert.ok(workflow.includes("group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number }}"));
   assert.match(workflow, /cancel-in-progress: true/);
   assert.ok(!/\bwrite\b|\bsecrets\.|\bpaths(?:-ignore)?:|\bif:|\bcontinue-on-error:|\brun:|\buses:.*(?:cache|artifact)|pull_request\.(?:head|title|body)|--privileged|docker\.sock|\bvolumes:/.test(workflow));
   const script = workflow.split("          script: |\n")[1].trim();
