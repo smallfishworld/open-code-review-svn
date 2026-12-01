@@ -1,58 +1,76 @@
-# OpenCodeReview - GitHub Actions PR Auto-Review Pipeline
-#
-# Reviews pull requests using the reusable composite action defined in
-# action.yml at the repo root. See that file for the full list of inputs,
-# outputs, and implementation details (retry, idempotency, artifact upload, etc.).
-#
-# Triggers:
-#   - PR opened (uses pull_request_target for fork secret access)
-#
-# Required secrets (mapped to action inputs):
-#   OCR_LLM_URL           - LLM API endpoint (e.g., https://api.openai.com/v1/chat/completions)
-#   OCR_LLM_AUTH_TOKEN    - Authentication token for the LLM API
-#   OCR_LLM_MODEL         - Model name
-#   OCR_LLM_USE_ANTHROPIC - 'true' for Anthropic Claude, 'false' for OpenAI-compatible
-#
-# Note: GITHUB_TOKEN is automatically provided by GitHub Actions.
-
+# Run from main with an explicit PR number. The secret-backed self-hosted
+# review must not run automatically in response to an external PR event.
 name: OpenCodeReview PR Review
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 on:
-  # Use pull_request_target instead of pull_request so that secrets are
-  # available even for PRs from forks. This is safe because OCR only reads
-  # the diff and does not execute any code from the PR.
-  pull_request_target:
-    types: [opened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open, same-repository PR targeting main
+        required: true
+        type: string
 
-permissions:
-  contents: read
-  pull-requests: write
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.pr_number }}
+  cancel-in-progress: false
 
 jobs:
+  resolve-pr:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+      head: ${{ steps.pr.outputs.head }}
+    steps:
+      - name: Resolve eligible PR
+        id: pr
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        with:
+          script: |
+            const number = process.env.PR_NUMBER;
+            if (!/^[1-9][0-9]*$/.test(number) || !Number.isSafeInteger(Number(number))) {
+              throw new Error('Enter a positive PR number.');
+            }
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number(number),
+            });
+            if (pr.state !== 'open' || pr.base.ref !== 'main' ||
+                pr.head.repo?.id !== pr.base.repo.id ||
+                !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
+              throw new Error('Use an open PR from this repository targeting main.');
+            }
+            core.setOutput('number', number);
+            core.setOutput('head', pr.head.sha);
+
   code-review:
+    needs: resolve-pr
     runs-on: self-hosted
     timeout-minutes: 30
     container:
       image: node:24.22.1
-    if: github.event_name == 'pull_request_target'
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      # Materialize action.yml + scripts/ into the workspace so the local
-      # `uses: ./` action below can be resolved and loaded. For
-      # pull_request_target this checks out the trusted base branch; the
-      # composite action performs its own full checkout (fetch-depth: 0) later.
-      - name: Checkout
+      - name: Check out trusted main revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Trust workspace
-        run: git config --global --replace-all safe.directory '*'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Run OpenCodeReview
         uses: ./
         with:
+          pr_number: ${{ needs.resolve-pr.outputs.number }}
+          base_ref: main
+          head_sha: ${{ needs.resolve-pr.outputs.head }}
           llm_url: ${{ secrets.OCR_LLM_URL }}
           llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
           llm_model: ${{ secrets.OCR_LLM_MODEL }}

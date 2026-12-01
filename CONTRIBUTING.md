@@ -108,6 +108,16 @@ To fix failures, edit the PR title or rewrite affected commit messages on your
 contribution branch. Adding a clean commit does not remove earlier violations.
 PR descriptions may discuss these instructions and are not checked.
 
+GitHub can skip ordinary PR workflows when the head commit requests it. In
+that case this check stays pending rather than issuing a policy error. Keep
+the check required if it is meant to block merges on a skipped run, and
+review changes to the workflow itself before merging them.
+
+For this fork's secret-backed OCR review, use **Actions → OpenCodeReview PR
+Review → Run workflow**, select `main`, and enter the number of an open PR
+from this repository targeting `main`. This review does not start on PR
+creation and does not accept PRs from external forks.
+
 ### License Headers
 
 Every source file (`.go`, `.js`, `.mjs`, `.ts`, `.tsx`, `.kt`, `.kts`, `.sh`, `.py`, `.css`) must include an SPDX license header. After creating new files, run:

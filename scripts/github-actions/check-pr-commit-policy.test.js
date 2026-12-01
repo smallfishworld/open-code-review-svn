@@ -438,12 +438,12 @@ for (const initialState of ["fresh", "cleaned sparse"]) {
 
 test("workflow preserves trust boundaries and runs the exported policy", async () => {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/pr-commit-policy.yml"), "utf8");
-  assert.match(workflow, /pull_request_target:\n    branches: \[main\]/);
+  assert.match(workflow, /\n  pull_request:\n    branches: \[main\]/);
   assert.match(workflow, /types: \[opened, synchronize, reopened, edited, ready_for_review\]/);
   assert.match(workflow, /permissions:\n  contents: read\n  pull-requests: read\n/);
   assert.match(workflow, /name: PR Commit Policy\n    runs-on: ubuntu-latest\n    timeout-minutes: 5/);
   assert.match(workflow, /container:\n      image: node:24\.22\.1\n      options: --cpus=1 --memory=1g\n/);
-  assert.match(workflow, /ref: \$\{\{ github.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(workflow, /persist-credentials: false/);
   assert.doesNotMatch(workflow, /^\s+sparse-checkout(?:-cone-mode)?:/m);
   assert.match(workflow, /cancel-in-progress: true/);
@@ -457,13 +457,57 @@ test("workflow preserves trust boundaries and runs the exported policy", async (
       assert.strictEqual(modulePath, "./scripts/github-actions/check-pr-commit-policy.js");
       return { run };
     },
-    client([page([commit(1)])]), CONTEXT, core
+    client([page([commit(1)])]), { ...CONTEXT, eventName: "pull_request" }, core
   );
   assert.strictEqual(core.messages.info.length, 1);
+  await assert.rejects(
+    new AsyncFunction("require", "github", "context", "core", script)(
+      () => ({ run }), client([]), CONTEXT, reporter(),
+    ),
+    /Expected a pull_request event/,
+  );
   const contract = fs.readFileSync(path.join(ROOT, ".github/workflows/action-contract.yml"), "utf8");
   assert.strictEqual((contract.match(/'\.github\/workflows\/pr-commit-policy.yml'/g) || []).length, 2);
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.ok(manifest.scripts["test:github-actions"].includes("node scripts/github-actions/check-pr-commit-policy.test.js"));
+});
+
+test("manual OCR review resolves only an eligible same-repository PR", async () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/ocr-review.yml"), "utf8");
+  assert.match(workflow, /on:\n  workflow_dispatch:\n/);
+  assert.match(workflow, /resolve-pr:\n    if: github.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /code-review:\n    needs: resolve-pr\n    runs-on: self-hosted/);
+  assert.match(workflow, /ref: \$\{\{ github.sha \}\}/);
+  assert.match(workflow, /head_sha: \$\{\{ needs.resolve-pr.outputs.head \}\}/);
+  const script = workflow.match(/^          script: \|\n((?: {12}[^\n]*\n)+)/m)[1];
+  const resolve = new (Object.getPrototypeOf(async function () {}).constructor)(
+    "github", "context", "core", "process", script,
+  );
+  const pr = {
+    state: "open",
+    base: { ref: "main", repo: { id: 42 } },
+    head: { sha: "a".repeat(40), repo: { id: 42 } },
+  };
+  async function runWith(number, data) {
+    const outputs = {};
+    await resolve({
+      rest: { pulls: { get: async (args) => {
+        assert.deepStrictEqual(args, { owner: "example", repo: "review", pull_number: 7 });
+        return { data };
+      } } },
+    }, { repo: { owner: "example", repo: "review" } }, {
+      setOutput(key, value) { outputs[key] = value; },
+    }, { env: { PR_NUMBER: number } });
+    return outputs;
+  }
+  assert.deepStrictEqual(await runWith("7", pr), { number: "7", head: pr.head.sha });
+  await assert.rejects(runWith("7x", pr), /positive PR number/);
+  await assert.rejects(runWith("9007199254740992", pr), /positive PR number/);
+  await assert.rejects(runWith("7", { ...pr, state: "closed" }), /open PR/);
+  await assert.rejects(runWith("7", { ...pr, base: { ...pr.base, ref: "other" } }), /open PR/);
+  await assert.rejects(runWith("7", { ...pr, head: { ...pr.head, repo: { id: 7 } } }), /open PR/);
+  await assert.rejects(runWith("7", { ...pr, head: { ...pr.head, repo: null } }), /open PR/);
+  await assert.rejects(runWith("7", { ...pr, head: { ...pr.head, sha: "invalid" } }), /open PR/);
 });
 
 async function main() {
