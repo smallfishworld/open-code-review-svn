@@ -4,6 +4,7 @@
 package tool
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"fmt"
@@ -62,25 +63,39 @@ func svnFilesUncached(parent context.Context, fr *FileReader) ([]string, error) 
 	}
 
 	var args []string
+	localListing := false
 	if fr.Mode == ModeWorkspace {
 		args = []string{"status", "--xml", "--verbose", "--ignore-externals", "--depth", "infinity"}
 	} else {
 		if fr.Ref == "" {
 			return nil, fmt.Errorf("SVN history search requires a revision")
 		}
-		// The peg revision is essential if the target path was subsequently
-		// deleted or replaced. svn list accepts a WC path and resolves its URL.
-		args = []string{"list", "--xml", "--recursive", "-r", fr.Ref, ".@" + fr.Ref}
+		if fr.svnLocalFastPath(ctx) {
+			// Clean working copy at exactly fr.Ref: the versioned inventory on
+			// disk equals the revision tree, so a local status walk replaces
+			// the recursive `svn list` server round trip. Paths deleted after
+			// fr.Ref are absent here but present via list; that is fine for a
+			// review pinned to fr.Ref, and file_find consumers only need the
+			// snapshot tree.
+			args = []string{"status", "--xml", "--verbose", "--ignore-externals", "--depth", "infinity"}
+			localListing = true
+		} else {
+			// The peg revision is essential if the target path was subsequently
+			// deleted or replaced. svn list accepts a WC path and resolves its URL.
+			args = []string{"list", "--xml", "--recursive", "-r", fr.Ref, ".@" + fr.Ref}
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, "svn", args...)
 	cmd.Dir = fr.RepoDir
+	var errBuf bytes.Buffer
+	cmd.Stderr = &errBuf
 	data, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("SVN file listing timed out; narrow file_patterns: %w", ctx.Err())
 		}
-		return nil, fmt.Errorf("svn %s: %w", strings.Join(args, " "), err)
+		return nil, fmt.Errorf("svn %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errBuf.String()))
 	}
 
 	files := make([]string, 0)
@@ -103,7 +118,7 @@ func svnFilesUncached(parent context.Context, fr *FileReader) ([]string, error) 
 			files = append(files, name)
 		}
 	}
-	if fr.Mode == ModeWorkspace {
+	if fr.Mode == ModeWorkspace || localListing {
 		var status statusXML
 		if err := xml.Unmarshal(data, &status); err != nil {
 			return nil, fmt.Errorf("parse SVN status: %w", err)

@@ -37,7 +37,7 @@ func TestSVNWorkspaceProvider(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repo")
 	wc := filepath.Join(t.TempDir(), "wc")
 	runTestCommand(t, "", "svnadmin", "create", repo)
-	runTestCommand(t, "", "svn", "checkout", "file://"+repo, wc)
+	runTestCommand(t, "", "svn", "checkout", repoFileURL(t, repo), wc)
 	file := filepath.Join(wc, "main.c")
 	if err := os.WriteFile(file, []byte("int value = 1;\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -110,4 +110,16 @@ func runTestCommand(t *testing.T, dir, name string, args ...string) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s failed: %v: %s", name, err, out)
 	}
+}
+
+// repoFileURL returns a `file://` URL SVN accepts on every platform. A bare
+// `file://` + Windows path produces `file://c:\...` (the drive letter is
+// parsed as a host), which SVN rejects; the canonical form is `file:///C:/...`.
+func repoFileURL(t *testing.T, path string) string {
+	t.Helper()
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return "file://" + p
 }

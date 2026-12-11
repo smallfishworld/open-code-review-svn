@@ -4,10 +4,13 @@
 package diff
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -15,6 +18,18 @@ import (
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
+
+// withStderr annotates an *exec.ExitError from an svn invocation with the
+// command's stderr. Without it every failure surfaces as a bare
+// "exit status 1" and operators cannot tell network errors from auth or
+// working-copy lock problems.
+func withStderr(err error) error {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+	}
+	return err
+}
 
 type svnStatus struct {
 	Entries []struct {
@@ -184,11 +199,19 @@ func ReadSVNRevisionFile(ctx context.Context, root, relativePath, revision strin
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
 		return "", fmt.Errorf("SVN file path %q is outside working copy", relativePath)
 	}
+	// Fast path: when the working copy is exactly at the requested revision
+	// and the file is unmodified locally, the on-disk bytes ARE the revision
+	// content and a plain file read replaces a network `svn cat` round trip.
+	// Large-tree reviews issue hundreds of such reads; over a slow intranet
+	// server that reliably times out and fails the whole review.
+	if content, ok, err := readSVNLocalIfCurrent(ctx, root, clean, revision); err == nil && ok {
+		return content, nil
+	}
 	info := exec.CommandContext(ctx, "svn", "info", "--show-item", "url")
 	info.Dir = root
 	rootURL, err := info.Output()
 	if err != nil {
-		return "", fmt.Errorf("svn info url: %w", err)
+		return "", fmt.Errorf("svn info url: %w", withStderr(err))
 	}
 	u, err := url.Parse(strings.TrimSpace(string(rootURL)))
 	if err != nil || u.Scheme == "" {
@@ -199,9 +222,67 @@ func ReadSVNRevisionFile(ctx context.Context, root, relativePath, revision strin
 	targetURL := u.String() + "@" + revision
 	cmd := exec.CommandContext(ctx, "svn", "cat", "-r", revision, "--", targetURL)
 	cmd.Dir = root
+	var errBuf bytes.Buffer
+	cmd.Stderr = &errBuf
 	output, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("svn cat -r %s %q: %w", revision, clean, err)
+		return "", fmt.Errorf("svn cat -r %s %q: %w: %s", revision, clean, err, strings.TrimSpace(errBuf.String()))
 	}
 	return string(output), nil
+}
+
+// SVNLocalRevision reports the working copy's revision when the tree is a
+// single clean revision, and whether the check itself succeeded. Only such a
+// copy may serve local reads: any local edit (modified/added/deleted),
+// mixed-revision path, or switched subtree means the on-disk bytes no longer
+// equal the requested snapshot and the caller must fall back to the server.
+//
+// `svnversion` is the right primitive here, not `svn info` + `svn status`:
+// status reports a mixed-revision-but-unmodified tree as clean, and
+// `svn info --show-item revision .` returns the directory's own revision,
+// which can equal the target while a subtree sits at an older one. svnversion
+// emits a bare revision (e.g. "42") only for a uniform clean copy, and adds
+// "M"/"S"/"P"/":" markers for local edits, switches, and mixed revisions.
+func SVNLocalRevision(ctx context.Context, root string) (string, bool) {
+	cmd := exec.CommandContext(ctx, "svnversion", "--no-newline", ".")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	rev := strings.TrimSpace(string(out))
+	// A bare one-or-more-digit string is the only accepted form. Anything
+	// else is rejected: "" (empty), "42M"/"42S"/"42P" (local changes, switched
+	// subtree, property mismatch), "1:2"/"1:2M" (mixed revisions), and
+	// "Unversioned directory" all contain a non-digit.
+	if rev == "" {
+		return "", false
+	}
+	for _, c := range rev {
+		if c < '0' || c > '9' {
+			return "", false
+		}
+	}
+	return rev, true
+}
+
+// readSVNLocalIfCurrent serves the revision content from disk when the
+// working copy is clean and exactly at `revision`. A missing local file
+// reports ok=false so the caller can try the server path (a mixed-rev
+// subtree could still hold an older revision of the path).
+func readSVNLocalIfCurrent(ctx context.Context, root, cleanPath, revision string) (string, bool, error) {
+	wcRev, ok := SVNLocalRevision(ctx, root)
+	if !ok || wcRev != revision {
+		return "", false, nil
+	}
+	full := filepath.Join(root, filepath.FromSlash(cleanPath))
+	info, err := os.Stat(full)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false, nil
+	}
+	content, err := os.ReadFile(full)
+	if err != nil {
+		return "", false, nil // fall back to the server rather than failing
+	}
+	return string(content), true, nil
 }

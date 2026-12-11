@@ -160,7 +160,7 @@ For native mode, configure a provider once with `ocr config provider` and `ocr c
 
 ```bash
 # Install the tested fork release
-npm install -g @smallfishworld/open-code-review-svn@1.14.5-svn.1
+npm install -g @smallfishworld/open-code-review-svn@1.14.5-svn.2
 
 # Or track the moving SVN release tag
 npm install -g @smallfishworld/open-code-review-svn@svn
@@ -168,9 +168,9 @@ npm install -g @smallfishworld/open-code-review-svn@svn
 
 After installation, the `ocr` command is available globally.
 
-For offline installation, download the matching Windows, macOS, or Linux binary (and `sha256sum.txt`) from the [fork's GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.14.5-svn.1). General upstream installation documentation is available at [Installation](https://open-codereview.ai/docs/installation); its upstream npm package is **not** this SVN-enabled fork.
+For offline installation, download the matching Windows, macOS, or Linux binary (and `sha256sum.txt`) from the [fork's GitHub Release](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.14.5-svn.2). General upstream installation documentation is available at [Installation](https://open-codereview.ai/docs/installation); its upstream npm package is **not** this SVN-enabled fork.
 
-**Linux x86_64 fully offline archive:** [linux-x86-64-offline.tar.gz](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.14.5-svn.1/linux-x86-64-offline.tar.gz) ([SHA-256](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.14.5-svn.1/sha256sum.txt)). Download on an internet-connected computer, transfer both files to your offline Linux machine, then run:
+**Linux x86_64 fully offline archive:** [linux-x86-64-offline.tar.gz](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.14.5-svn.2/linux-x86-64-offline.tar.gz) ([SHA-256](https://github.com/smallfishworld/open-code-review-svn/releases/download/v1.14.5-svn.2/sha256sum.txt)). Download on an internet-connected computer, transfer both files to your offline Linux machine, then run:
 
 ```bash
 grep 'linux-x86-64-offline.tar.gz' sha256sum.txt | sha256sum -c -
@@ -291,7 +291,7 @@ ocr review --repo /path/to/svn-working-copy --commit 1234
 - Upstream v1.13.8 removes the CLI `--tools` override. Configure tool availability through the supported review template configuration instead; `--max-tools` limits the request budget and does not select individual tools.
 - Git-style `--resume` of historical reviews is **not a supported SVN workflow**. Git `--commit` and `--from`/`--to` continue to accept Git refs with their original Git semantics.
 
-See the [fork's source-level CLI reference](pages/src/content/docs/en/cli-reference.md) and [v1.14.5-svn.1 binaries](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.14.5-svn.1).
+See the [fork's source-level CLI reference](pages/src/content/docs/en/cli-reference.md) and [v1.14.5-svn.2 binaries](https://github.com/smallfishworld/open-code-review-svn/releases/tag/v1.14.5-svn.2).
 
 ## Documentation
 

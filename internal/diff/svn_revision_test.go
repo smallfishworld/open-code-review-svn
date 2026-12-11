@@ -25,7 +25,7 @@ func TestSVNRevisionProviders(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repository")
 	wc := filepath.Join(t.TempDir(), "working-copy")
 	runTestCommand(t, "", "svnadmin", "create", repo)
-	runTestCommand(t, "", "svn", "checkout", "file://"+filepath.ToSlash(repo), wc)
+	runTestCommand(t, "", "svn", "checkout", repoFileURL(t, repo), wc)
 	main := filepath.Join(wc, "main.c")
 	old := filepath.Join(wc, "obsolete.c")
 	write := func(path, val string) {

@@ -80,6 +80,12 @@ type svnReaderCache struct {
 	svnFilesMu    sync.Mutex
 	svnFileNames  []string
 	svnFilesReady bool
+	// localFastPath guards one-time detection of whether the working copy is
+	// clean and sitting exactly at fr.Ref. When true, revision reads are
+	// served from disk instead of one `svn cat` network round trip per file.
+	localMu       sync.Mutex
+	localResolved bool
+	localEligible bool
 }
 
 var svnReaderInitMu sync.Mutex
@@ -91,6 +97,26 @@ func (fr *FileReader) svnCache() *svnReaderCache {
 		fr.cache = &svnReaderCache{}
 	}
 	return fr.cache
+}
+
+// svnLocalFastPath reports whether revision reads for this review may be
+// served directly from the working copy: it must be clean and committed at
+// exactly fr.Ref. Detected once per FileReader (per review run) because the
+// working copy is leased to this review for its whole duration.
+func (fr *FileReader) svnLocalFastPath(ctx context.Context) bool {
+	if fr.Mode == ModeWorkspace || fr.Ref == "" {
+		return false
+	}
+	state := fr.svnCache()
+	state.localMu.Lock()
+	defer state.localMu.Unlock()
+	if state.localResolved {
+		return state.localEligible
+	}
+	rev, ok := diff.SVNLocalRevision(ctx, fr.RepoDir)
+	state.localEligible = ok && rev == fr.Ref
+	state.localResolved = true
+	return state.localEligible
 }
 
 // Read returns the full content of a file path (relative to RepoDir),
@@ -132,6 +158,18 @@ func (fr *FileReader) Read(ctx context.Context, path string) (string, error) {
 
 func (fr *FileReader) readUncached(ctx context.Context, path string) (string, error) {
 	if fr.SVN && fr.Mode != ModeWorkspace {
+		if fr.svnLocalFastPath(ctx) {
+			// Clean working copy committed exactly at fr.Ref: the on-disk
+			// bytes are the revision contents. Saves one `svn cat` server
+			// round trip per file, which on large intranet repositories was
+			// the dominant cause of failed reviews.
+			content, err := fr.readFromDisk(path)
+			if err == nil {
+				return content, nil
+			}
+			// Missing or unreadable on disk (sparse checkout, mixed-rev
+			// subtree): fall through to the server so history stays exact.
+		}
 		return diff.ReadSVNRevisionFile(ctx, fr.RepoDir, path, fr.Ref)
 	}
 	switch fr.Mode {

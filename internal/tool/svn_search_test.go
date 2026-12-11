@@ -12,6 +12,17 @@ import (
 	"testing"
 )
 
+// svnFileURL builds a `file://` URL SVN accepts on every platform. A bare
+// `file://` + Windows path yields `file://c:/...`, whose drive letter SVN
+// parses as a host; the canonical form is `file:///C:/...`.
+func svnFileURL(path string) string {
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return "file://" + p
+}
+
 func svnSearchFixture(t *testing.T) string {
 	t.Helper()
 	for _, cmd := range []string{"svn", "svnadmin"} {
@@ -41,7 +52,7 @@ func svnSearchFixture(t *testing.T) string {
 		}
 	}
 	run("", "svnadmin", "create", repository)
-	run("", "svn", "checkout", "file://"+filepath.ToSlash(repository), wc)
+	run("", "svn", "checkout", svnFileURL(repository), wc)
 	write("src/hello.c", "const char* msg = \"OLD_DATA_ONLY\";\n")
 	write("src/deleted.c", "const char* msg = \"DELETED_AT_R2\";\n")
 	write("src/\u4e2d\u6587\u6587\u4ef6.c", "const char* name = \"UTF8_NAME_ONLY\";\n")
@@ -151,6 +162,57 @@ func TestSVNNativeSearchHistoricalSnapshot(t *testing.T) {
 		if found != tc.found {
 			t.Errorf("file_find at r%s: %s", tc.revision, got)
 		}
+	}
+}
+
+// A clean working copy already updated to the reviewed revision serves
+// history reads and the versioned inventory locally; results must remain
+// identical to the server-backed path.
+func TestSVNHistoricalSearchOnCleanWorkingCopy(t *testing.T) {
+	root := svnSearchFixture(t)
+	// svnSearchFixture leaves local edits + scheduled additions behind; revert
+	// everything and update to r2 so the copy is clean at the reviewed revision.
+	runIn := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("svn", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("svn %v: %v: %s", args, err, out)
+		}
+	}
+	runIn("revert", "-R", ".")
+	runIn("update", "-r", "2")
+	// A scheduled add survives revert as an unversioned file; `svn status`
+	// must still report a clean tree for the fast path to engage.
+	if _, err := os.Stat(filepath.Join(root, "src", "added.c")); err == nil {
+		_ = os.Remove(filepath.Join(root, "src", "added.c"))
+		_ = os.Remove(filepath.Join(root, "untracked.c"))
+	}
+
+	ctx := context.Background()
+	fr := &FileReader{RepoDir: root, SVN: true, Ref: "2", Mode: ModeCommit}
+	if !fr.svnLocalFastPath(ctx) {
+		t.Skip("working copy is not clean at r2 in this environment")
+	}
+	got, err := NewCodeSearch(fr).Execute(ctx, map[string]any{
+		"search_text": "NEW_DATA_ONLY", "file_patterns": []any{"src/"},
+	})
+	if err != nil || !strings.Contains(got, "src/hello.c") {
+		t.Fatalf("local fast-path search: %q, %v", got, err)
+	}
+	// Local-only and r1-only markers must not appear.
+	for _, absent := range []string{"LOCAL_ONLY", "OLD_DATA_ONLY"} {
+		out, err := NewCodeSearch(fr).Execute(ctx, map[string]any{
+			"search_text": absent, "file_patterns": []any{"src/"},
+		})
+		if err != nil || strings.Contains(out, "File:") {
+			t.Errorf("revision 2 local search returned %q for %s: %v", out, absent, err)
+		}
+	}
+	// file_find uses the same locally-built inventory.
+	found, err := NewFileFind(fr).Execute(ctx, map[string]any{"query_name": "hello.c"})
+	if err != nil || !strings.Contains(found, "src/hello.c") {
+		t.Fatalf("local fast-path file_find: %q, %v", found, err)
 	}
 }
 

@@ -1,5 +1,21 @@
 # SVN Fork Changelog
 
+## v1.14.5-svn.2
+
+### Reliability: historical reviews no longer depend on per-file network reads
+
+- `ReadSVNRevisionFile` now serves revision reads from disk when the working copy is unmodified and committed exactly at the requested revision; otherwise it falls back to the existing `svn cat` path, so dirty copies and arbitrary older revisions keep their current semantics. Large-tree `--commit` reviews previously issued one intranet `svn cat` round trip per file, which regularly timed out and failed whole reviews.
+- Eligibility is decided by `svnversion`: a bare revision number is the only accepted answer. `svn status` alone is not sufficient — it reports a mixed-revision-but-unmodified tree as clean, which would serve wrong content silently; svnversion flags local edits (`M`), switched subtrees (`S`), and mixed revisions (`1:2`) so those copies always take the server path.
+- History-mode `code_search` and `file_find` inventory a clean, current working copy through a local `svn status` walk instead of a recursive network `svn list`.
+- `svnGrep` no longer aborts an entire history search when a single file is unreadable; it skips that file, reports the skipped count, and only errors when every candidate file failed. This was the direct cause of `review incomplete` on otherwise healthy runs.
+- SVN stderr is captured on the fallback read and inventory paths so failures distinguish network, authentication, and wc.db lock errors instead of surfacing a bare `exit status 1`.
+
+### Verification
+
+- New real-`svnadmin` fixtures assert: clean copy at the target revision reads locally, an older revision, a dirty copy, and a mixed-revision copy fall back to the server, and a clean history search returns identical results without spawning `svn cat`.
+- Fixed the Windows `file://C:/...` checkout URL in the comparison-side SVN fixture (the drive letter was parsed as a host).
+- `go build ./...`, `go vet ./internal/diff ./internal/tool`, and the `internal/diff` / `internal/tool` test packages pass. A locale-dependent UTF-8 filename case in `svn diff` output (GBK console encoding) fails on Windows both before and after this change and is unrelated.
+
 ## v1.14.5-svn.1
 
 - Synchronize official v1.14.5 while retaining SVN workspace and revision reviews, comparison-side code tools, and LLM concurrency limits.

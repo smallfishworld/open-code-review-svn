@@ -30,7 +30,9 @@ func TestSVNComparisonSideCodeToolsRealRepository(t *testing.T) {
 		}
 	}
 	run(tmp, "svnadmin", "create", repo)
-	run(tmp, "svn", "checkout", "file://"+filepath.ToSlash(repo), wc)
+	// A bare `file://` + Windows path yields `file://c:/...`, whose drive
+	// letter SVN parses as a host; the canonical form is `file:///C:/...`.
+	run(tmp, "svn", "checkout", "file:///"+strings.TrimPrefix(filepath.ToSlash(repo), "/"), wc)
 	file := filepath.Join(wc, "space \u4e2d\u6587.c")
 	if err := os.WriteFile(file, []byte("OLD_SIDE_MARKER\n"), 0600); err != nil {
 		t.Fatal(err)

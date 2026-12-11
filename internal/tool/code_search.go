@@ -377,6 +377,7 @@ func (p *CodeSearchProvider) svnGrep(parent context.Context, term string, caseSe
 
 	var output strings.Builder
 	totalMatches, displayed := 0, 0
+	skipped, candidates := 0, 0
 	for _, name := range files {
 		if err := ctx.Err(); err != nil {
 			return "", fmt.Errorf("SVN code_search timed out; try narrowing file_patterns: %w", err)
@@ -384,16 +385,20 @@ func (p *CodeSearchProvider) svnGrep(parent context.Context, term string, caseSe
 		if !matchSVNFilePattern(name, patterns) {
 			continue
 		}
+		candidates++
 
 		content, err := p.FileReader.Read(ctx, name)
 		if err != nil {
 			// Local deleted, inaccessible, and switched paths can be enumerated
 			// by svn status. They do not have searchable workspace contents.
-			// For history, however, content must match the requested revision.
-			if p.FileReader.Mode == ModeWorkspace {
-				continue
-			}
-			return "", fmt.Errorf("read SVN revision file %q: %w", name, err)
+			// History reads hit the repository server; an intranet server can
+			// fail transiently on a handful of files while the rest of the
+			// search succeeds. Aborting the whole call for one file starved
+			// reviews of most search results (observed: reviews failed with
+			// "read SVN revision file" errors on otherwise healthy runs), so
+			// skip unreadable files and report them instead.
+			skipped++
+			continue
 		}
 		if len(content) > 8*1024*1024 || strings.IndexByte(content, 0) >= 0 {
 			continue
@@ -426,6 +431,17 @@ func (p *CodeSearchProvider) svnGrep(parent context.Context, term string, caseSe
 		if inFile > 0 {
 			fmt.Fprintf(&output, "File: %s\nMatch lines: %d\n%s\n", name, inFile, fileResult.String())
 		}
+	}
+	if skipped > 0 {
+		// Surface unreadable files so the agent can retry them individually
+		// with file_read instead of being left to guess why results are thin.
+		if displayed == 0 && candidates == skipped {
+			return "", fmt.Errorf("SVN code_search: all %d candidate file(s) unreadable", skipped)
+		}
+		if displayed == 0 {
+			return fmt.Sprintf("No matches found (%d unreadable file(s) skipped)", skipped), nil
+		}
+		output.WriteString(fmt.Sprintf("Note: %d unreadable file(s) skipped.\n", skipped))
 	}
 	if displayed == 0 {
 		return "No matches found", nil
