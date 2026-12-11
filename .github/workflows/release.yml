@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: golang:1.26.11
+      image: golang:1.26.12
       options: --cpus=2
     strategy:
       matrix:

@@ -10,6 +10,10 @@
 - `svnGrep` no longer aborts an entire history search when a single file is unreadable; it skips that file, reports the skipped count, and only errors when every candidate file failed. This was the direct cause of `review incomplete` on otherwise healthy runs.
 - SVN stderr is captured on the fallback read and inventory paths so failures distinguish network, authentication, and wc.db lock errors instead of surfacing a bare `exit status 1`.
 
+### Security
+
+- Bump the Go toolchain minimum to 1.26.12 and `golang.org/x/net` to v0.64.0, clearing GO-2026-7039/7049/7051/7052 reported by govulncheck.
+
 ### Verification
 
 - New real-`svnadmin` fixtures assert: clean copy at the target revision reads locally, an older revision, a dirty copy, and a mixed-revision copy fall back to the server, and a clean history search returns identical results without spawning `svn cat`.

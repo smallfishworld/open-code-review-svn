@@ -84,7 +84,9 @@ func TestResolveWorkingDirSVNSubdirectory(t *testing.T) {
 	wc := filepath.Join(t.TempDir(), "wc")
 	for _, command := range [][]string{
 		{"svnadmin", "create", repo},
-		{"svn", "checkout", "file://" + repo, wc},
+		// Canonical file URL: `file://` + Windows path makes SVN parse the
+		// drive letter as a host; `file:///C:/...` works on every platform.
+		{"svn", "checkout", "file:///" + strings.TrimPrefix(filepath.ToSlash(repo), "/"), wc},
 	} {
 		cmd := exec.Command(command[0], command[1:]...)
 		if out, err := cmd.CombinedOutput(); err != nil {
