@@ -69,16 +69,20 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 	caseSensitive, _ := args["case_sensitive"].(bool)
 	usePerlRegexp, _ := args["use_perl_regexp"].(bool)
 
-	filePatternsIface, _ := args["file_patterns"].([]any)
-	var patterns []string
-	for _, item := range filePatternsIface {
-		if s, ok := item.(string); ok && s != "" {
-			if hasTraversalPathComponent(s) {
-				return "Error: file_patterns must not contain ..", nil
-			}
-			// Treat backslashes as separators so Windows pathspecs match.
-			patterns = append(patterns, strings.ReplaceAll(s, "\\", "/"))
+	patterns, err := NormalizeFilePatterns(args["file_patterns"])
+	if err != nil {
+		return "Error: " + err.Error(), nil
+	}
+	var pathspec []string
+	for _, s := range patterns {
+		if s == "" {
+			continue
 		}
+		if hasTraversalPathComponent(s) {
+			return "Error: file_patterns must not contain ..", nil
+		}
+		// Treat backslashes as separators so Windows pathspecs match.
+		pathspec = append(pathspec, strings.ReplaceAll(s, "\\", "/"))
 	}
 
 	if strings.TrimSpace(searchText) == "" {
@@ -86,7 +90,7 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 	}
 	// Per-review memoization: only successful results are saved. The cache is
 	// bounded and keyed by every search parameter affecting the result.
-	key := fmt.Sprintf("%d|%t|%q|%q|%q|%t|%t|%q", p.FileReader.Mode, p.FileReader.SVN, p.FileReader.RepoDir, p.FileReader.Ref, searchText, caseSensitive, usePerlRegexp, patterns)
+	key := fmt.Sprintf("%d|%t|%q|%q|%q|%t|%t|%q", p.FileReader.Mode, p.FileReader.SVN, p.FileReader.RepoDir, p.FileReader.Ref, searchText, caseSensitive, usePerlRegexp, pathspec)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -103,11 +107,10 @@ func (p *CodeSearchProvider) execute(ctx context.Context, args map[string]any) (
 	}
 
 	var result string
-	var err error
 	if p.FileReader.SVN {
-		result, err = p.svnGrep(ctx, searchText, caseSensitive, usePerlRegexp, patterns)
+		result, err = p.svnGrep(ctx, searchText, caseSensitive, usePerlRegexp, pathspec)
 	} else {
-		result, err = p.gitGrep(ctx, searchText, caseSensitive, usePerlRegexp, patterns)
+		result, err = p.gitGrep(ctx, searchText, caseSensitive, usePerlRegexp, pathspec)
 	}
 	if err != nil {
 		return "", err

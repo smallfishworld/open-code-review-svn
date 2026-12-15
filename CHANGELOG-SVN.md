@@ -1,5 +1,12 @@
 # SVN Fork Changelog
 
+## v1.14.5-svn.3 (candidate)
+
+- Backport upstream #2073 and #2011: apply context limits to tool-less retries and count consecutive empty rounds.
+- Backport #2303: preserve literal prompt placeholders in review and scan inputs.
+- Backport #2165: accept a string or string array for code_search file_patterns; retain SVN dispatch, traversal checks, and normalized cache keys.
+- Preserve the v1.14.5 upstream baseline and existing SVN revision reads and search behavior. Full workspace snapshot migration and long-line excerpt changes are not included.
+
 ## v1.14.5-svn.2
 
 ### Reliability: historical reviews no longer depend on per-file network reads
