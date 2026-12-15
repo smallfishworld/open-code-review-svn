@@ -5,8 +5,8 @@
     "session-main_task-e92eec1034e5ee82"
   ],
   "comments": [],
-  "completed": true,
-  "error": "",
+  "completed": false,
+  "error": "task failed: task_done with unresolved code_comment failures",
   "failures": [
     {
       "tool_call_number": 2,

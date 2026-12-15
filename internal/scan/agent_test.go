@@ -492,13 +492,18 @@ func TestScanAgent_WaitBackground_NoLeakOnRun(t *testing.T) {
 		ReviewMode: session.ReviewModeFullScan,
 	})
 
+	collector := tool.NewCommentCollector()
+	registry := tool.NewRegistry()
+	registry.Register(&tool.CodeCommentProvider{Collector: collector})
+	registry.Freeze()
+
 	a := NewAgent(Args{
 		RepoDir:          repo,
 		Template:         tpl,
 		LLMClient:        client,
 		Model:            "test-model",
-		CommentCollector: tool.NewCommentCollector(),
-		Tools:            tool.NewRegistry(),
+		CommentCollector: collector,
+		Tools:            registry,
 		MainToolDefs: []llm.ToolDef{
 			{Type: "function", Function: llm.FunctionDef{Name: "code_comment"}},
 			{Type: "function", Function: llm.FunctionDef{Name: "task_done"}},

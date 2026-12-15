@@ -5,7 +5,10 @@
 - Backport upstream #2073 and #2011: apply context limits to tool-less retries and count consecutive empty rounds.
 - Backport #2303: preserve literal prompt placeholders in review and scan inputs.
 - Backport #2165: accept a string or string array for code_search file_patterns; retain SVN dispatch, traversal checks, and normalized cache keys.
-- Preserve the v1.14.5 upstream baseline and existing SVN revision reads and search behavior. Full workspace snapshot migration and long-line excerpt changes are not included.
+- Adapt the long-line excerpt approach to native SVN searches: preserve the first match and UTF-8 boundaries within the existing output cap, including historical revision searches.
+- Recover unambiguous flat code_comment payloads with an audit warning; unresolved comment submission errors prevent successful task completion.
+- Preserve the v1.14.5 upstream baseline and existing SVN revision reads, cache, and traversal validation. Full workspace snapshot migration and Git byte-offset reader changes are not included.
+- Verified on Linux amd64 with Go 1.26.12 and SVN 1.14.3: full Go tests, vet, build, real SVN repository preview integration, and deterministic HTTP replay of malformed and flat tool calls. Live model inference on this patched build is not yet verified.
 
 ## v1.14.5-svn.2
 

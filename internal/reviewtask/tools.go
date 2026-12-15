@@ -34,7 +34,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		}
 		rawState, hasState := args["state"]
 		if !hasState {
-			return tool.Complete()
+			return r.completeTask(taskKey)
 		}
 		state, ok := rawState.(string)
 		if !ok {
@@ -42,7 +42,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		}
 		switch state {
 		case "DONE":
-			return tool.Complete()
+			return r.completeTask(taskKey)
 		case "FAILED":
 			return tool.Fail("task_done reported FAILED")
 		default:

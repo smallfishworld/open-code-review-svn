@@ -57,6 +57,16 @@ func (r *Runner) resetToolFailureStreak(taskKey, toolName string) {
 	delete(r.toolFailureStreak.counts, toolFailureKey{taskKey, toolName})
 }
 
+// completeTask refuses to report success while a finding remains unsubmitted.
+func (r *Runner) completeTask(taskKey string) tool.TaskCheckpoint {
+	r.toolFailureStreak.mu.Lock()
+	defer r.toolFailureStreak.mu.Unlock()
+	if r.toolFailureStreak.counts[toolFailureKey{taskKey, tool.CodeComment.Name()}] > 0 {
+		return tool.Fail("task_done with unresolved code_comment failures")
+	}
+	return tool.Complete()
+}
+
 // toolFailureResult turns one failed execution of toolName within taskKey into
 // the tool-call result sent back to the model, escalating its wording as the
 // pair keeps failing.
@@ -67,9 +77,8 @@ func (r *Runner) resetToolFailureStreak(taskKey, toolName string) {
 // instead of erroring, and keeps reading that way for any further attempt on
 // the same pair: this drops exactly one finding, which is no worse than the
 // partial outcomes RunMainTask already tolerates elsewhere (StopMaxRounds,
-// StopEmptyRounds) — it does not fail the task, the file, or the review, and
-// it stops inviting another attempt rather than granting the pair more retry
-// budget than the three already spent.
+// StopEmptyRounds). For code_comment, completeTask additionally refuses
+// a successful completion until a subsequent submission succeeds.
 func (r *Runner) toolFailureResult(taskKey, toolName, errMsg string) tool.TaskCheckpoint {
 	switch r.recordToolFailureStreak(taskKey, toolName) {
 	case 1:

@@ -1241,3 +1241,34 @@ func withUsage(resp *llm.ChatResponse, prompt int64) *llm.ChatResponse {
 	resp.Usage = &llm.UsageInfo{PromptTokens: prompt, CompletionTokens: 0, TotalTokens: prompt}
 	return resp
 }
+
+func TestCodeCommentFailurePreventsFalseTaskCompletion(t *testing.T) {
+	for _, state := range []string{`{}`, `{"state":"DONE"}`} {
+		collector := tool.NewCommentCollector()
+		reg := tool.NewRegistry()
+		reg.Register(&tool.CodeCommentProvider{Collector: collector})
+		reg.Freeze()
+		r := NewRunner(Deps{Tools: reg, CommentCollector: collector})
+		call := func(key, name, args string) tool.TaskCheckpoint {
+			return r.executeToolCall(context.Background(), key, llm.ToolCall{
+				Function: llm.FunctionCall{Name: name, Arguments: args},
+			}, nil, "")
+		}
+		call("calc.c", "code_comment", `{"path":"calc.c","message":"invalid"}`)
+		if got := call("calc.c", "task_done", state); !got.Failed || got.Completed {
+			t.Fatalf("unresolved comment failure reported as done: %+v", got)
+		}
+		if got := call("other.c", "task_done", state); !got.Completed {
+			t.Fatalf("unrelated task blocked: %+v", got)
+		}
+		if got := call("calc.c", "code_comment", `{"path":"calc.c","content":"The denominator can be zero.","existing_code":"return numerator / denominator;","category":"bug","severity":"medium"}`); got.Data != tool.CommentSucceed {
+			t.Fatalf("flat comment recovery: %+v", got)
+		}
+		if got := call("calc.c", "task_done", state); !got.Completed || got.Failed {
+			t.Fatalf("recovered task did not complete: %+v", got)
+		}
+		if len(collector.Comments()) != 1 || len(r.Warnings()) != 1 || r.Warnings()[0].Type != "comment_args_repaired" {
+			t.Fatalf("comment or repair warning missing: %+v, %+v", collector.Comments(), r.Warnings())
+		}
+	}
+}

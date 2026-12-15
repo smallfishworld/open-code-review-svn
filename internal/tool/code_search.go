@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -27,7 +28,7 @@ const (
 )
 
 // boundedSearchLine preserves UTF-8 while capping huge single-line matches.
-// Both SVN and Git search must use this before returning text to the agent.
+// Git search uses this before returning text to the agent.
 func boundedSearchLine(line string) string {
 	if len(line) <= maxCodeSearchLineBytes {
 		return line
@@ -37,6 +38,40 @@ func boundedSearchLine(line string) string {
 		end--
 	}
 	return line[:end] + "... [line truncated]"
+}
+
+// svnMatchExcerpt preserves the beginning of a match when a long line is clipped.
+func svnMatchExcerpt(line string, matchStart int) string {
+	if len(line) <= maxCodeSearchLineBytes {
+		return line
+	}
+	start := max(0, min(matchStart-maxCodeSearchLineBytes/4, len(line)-maxCodeSearchLineBytes))
+	for start > 0 && !utf8.RuneStart(line[start]) {
+		start--
+	}
+	end := min(len(line), start+maxCodeSearchLineBytes)
+	for end < len(line) && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	result := line[start:end]
+	if start > 0 {
+		result = "[line truncated] ..." + result
+	}
+	if end < len(line) {
+		result += "... [line truncated]"
+	}
+	return result
+}
+
+// Lowercasing can change byte widths, so map the lowercase offset back to the source.
+func originalLowercaseOffset(line string, lowerOffset int) int {
+	for offset, r := range line {
+		if lowerOffset <= 0 {
+			return offset
+		}
+		lowerOffset -= utf8.RuneLen(unicode.ToLower(r))
+	}
+	return len(line)
 }
 
 // CodeSearchProvider uses git grep for Git and native SVN file enumeration for Subversion.
@@ -413,20 +448,25 @@ func (p *CodeSearchProvider) svnGrep(parent context.Context, term string, caseSe
 			if err := ctx.Err(); err != nil {
 				return "", fmt.Errorf("SVN code_search timed out: %w", err)
 			}
-			isMatch := false
+			matchStart := -1
 			if expression != nil {
-				isMatch = expression.MatchString(line)
+				if loc := expression.FindStringIndex(line); loc != nil {
+					matchStart = loc[0]
+				}
 			} else if caseSensitive {
-				isMatch = strings.Contains(line, term)
+				matchStart = strings.Index(line, term)
 			} else {
-				isMatch = strings.Contains(strings.ToLower(line), needle)
+				matchStart = strings.Index(strings.ToLower(line), needle)
+				if matchStart > 0 && len(line) > maxCodeSearchLineBytes {
+					matchStart = originalLowercaseOffset(line, matchStart)
+				}
 			}
-			if !isMatch {
+			if matchStart < 0 {
 				continue
 			}
 			totalMatches++
 			if displayed < gitGrepMaxCount {
-				fmt.Fprintf(&fileResult, "%d|%s\n", i+1, boundedSearchLine(line))
+				fmt.Fprintf(&fileResult, "%d|%s\n", i+1, svnMatchExcerpt(line, matchStart))
 				inFile++
 				displayed++
 			}
