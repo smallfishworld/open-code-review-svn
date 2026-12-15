@@ -1,7 +1,7 @@
 name: PR Commit Policy
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
@@ -10,7 +10,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # Keep legacy base-branch runs from cancelling this check during migration.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +26,7 @@ jobs:
       - name: Check out trusted policy script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
       - name: Check PR title and commit messages
@@ -34,4 +35,12 @@ jobs:
           retries: 2
           script: |
             const { run } = require('./scripts/github-actions/check-pr-commit-policy.js');
-            await run({ github, context, core });
+            // The policy on the base revision still expects the legacy event
+            // name. Adapt only that field; keep the actual PR payload intact.
+            if (context.eventName !== 'pull_request') {
+              throw new Error('Expected a pull_request event.');
+            }
+            const policyContext = Object.create(context, {
+              eventName: { value: 'pull_request_target' },
+            });
+            await run({ github, context: policyContext, core });
