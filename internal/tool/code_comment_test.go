@@ -400,3 +400,27 @@ func TestParseComments_NormalizePath(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCommentsFlatObject(t *testing.T) {
+	args := map[string]any{
+		"content":       "The denominator can be zero.",
+		"path":          "calc.c",
+		"existing_code": "return numerator / denominator;",
+		"category":      "bug",
+		"severity":      "medium",
+	}
+	comments, repair, errMsg := ParseCommentsWithPath(args, "fallback.c")
+	if errMsg != "" || len(comments) != 1 || comments[0].Path != "calc.c" || comments[0].Content != args["content"] || repair == nil || !repair.FlatObject {
+		t.Fatalf("flat comment not recovered: %+v, %+v, %s", comments, repair, errMsg)
+	}
+	for _, invalid := range []map[string]any{
+		{"path": "calc.c", "content": ""},
+		{"path": "calc.c", "content": "bug", "comments": []any{}},
+		{"path": "calc.c", "content": "bug", "unexpected": "value"},
+		{"path": "calc.c", "content": "bug", "severity": 123},
+	} {
+		if got, repaired, msg := ParseCommentsWithPath(invalid, "fallback.c"); len(got) != 0 || repaired != nil || msg == "" {
+			t.Errorf("invalid flat comment accepted: %v => %v, %v, %q", invalid, got, repaired, msg)
+		}
+	}
+}

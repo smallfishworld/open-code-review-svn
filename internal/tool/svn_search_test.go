@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // svnFileURL builds a `file://` URL SVN accepts on every platform. A bare
@@ -230,6 +231,52 @@ func TestSVNPatternsAndTraversal(t *testing.T) {
 	} {
 		if got := matchSVNFilePattern(tc.name, tc.patterns); got != tc.ok {
 			t.Errorf("match(%q,%q)=%v want %v", tc.name, tc.patterns, got, tc.ok)
+		}
+	}
+}
+
+func TestSVNStringPatternsAndLongLineMatches(t *testing.T) {
+	root := svnSearchFixture(t)
+	file := filepath.Join(root, "src", "hello.c")
+	line := strings.Repeat("\u212a\u4e2d", 700) + "NEEDLE123" + strings.Repeat("x", 2000)
+	if err := os.WriteFile(file, []byte(line+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("svn", "commit", file, "-m", "long-line fixture")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("svn commit: %v: %s", err, out)
+	}
+	if err := os.WriteFile(file, []byte(line+"LOCAL_ONLY\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, reader := range []*FileReader{
+		{RepoDir: root, Mode: ModeWorkspace, SVN: true},
+		{RepoDir: root, Mode: ModeCommit, SVN: true, Ref: "3"},
+	} {
+		code := NewCodeSearch(reader)
+		for _, args := range []map[string]any{
+			{"search_text": "NEEDLE123", "case_sensitive": true, "file_patterns": "src/"},
+			{"search_text": "needle123", "file_patterns": "src/"},
+			{"search_text": "NEEDLE[0-9]+", "use_perl_regexp": true, "file_patterns": "src/"},
+		} {
+			got, err := code.Execute(context.Background(), args)
+			if err != nil || !strings.Contains(got, "NEEDLE123") || !strings.Contains(got, "src/hello.c") || !utf8.ValidString(got) || len(got) > maxCodeSearchLineBytes+256 {
+				t.Errorf("ref %q bounded match for %v: %q, %v", reader.Ref, args, got, err)
+			}
+		}
+		for _, tc := range []struct {
+			pattern any
+			want    string
+		}{
+			{"other/", "No matches found"},
+			{"../", "Error: file_patterns must not contain .."},
+			{[]any{"src/", 123}, "Error: " + FilePatternsTypeError},
+		} {
+			got, err := code.Execute(context.Background(), map[string]any{"search_text": "NEEDLE123", "file_patterns": tc.pattern})
+			if err != nil || got != tc.want {
+				t.Errorf("ref %q pattern %v: %q, %v", reader.Ref, tc.pattern, got, err)
+			}
 		}
 	}
 }

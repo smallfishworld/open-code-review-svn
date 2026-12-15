@@ -79,10 +79,9 @@ func (p *CodeCommentProvider) Execute(_ context.Context, args map[string]any) (s
 // ParseCommentsWithPath is like ParseComments but uses defaultPath as a fallback
 // when individual comment objects omit the path field.
 //
-// repair is non-nil when `comments` arrived as a serialized string that only
-// parsed after the deterministic repair (see comment_args_repair.go). It reports a
-// schema violation, not a change to the findings: a repair is accepted only when
-// no recovered value looks cut short.
+// repair is non-nil when a serialized comments array needs deterministic repair
+// or a flat comment is safely wrapped in an array. It records a schema violation
+// without inventing or modifying the finding.
 func ParseCommentsWithPath(args map[string]any, defaultPath string) (comments []model.LlmComment, repair *CommentRepair, errMsg string) {
 	return parseCommentsInner(args, defaultPath)
 }
@@ -118,6 +117,9 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 			rawComments = entries
 			repair = rep
 		}
+	} else if _, exists := args["comments"]; !exists && isFlatComment(args, defaultPath) {
+		rawComments = []any{args}
+		repair = &CommentRepair{FlatObject: true}
 	}
 	if len(rawComments) == 0 {
 		raw, _ := json.Marshal(args)
@@ -165,6 +167,27 @@ func parseCommentsInner(args map[string]any, defaultPath string) ([]model.LlmCom
 		comments = append(comments, cm)
 	}
 	return comments, repair, ""
+}
+
+// Accept the unambiguous single-comment shape emitted by some tool-calling models.
+func isFlatComment(args map[string]any, defaultPath string) bool {
+	content, ok := args["content"].(string)
+	if !ok || strings.TrimSpace(content) == "" {
+		return false
+	}
+	path, _ := args["path"].(string)
+	if strings.TrimSpace(path) == "" && strings.TrimSpace(defaultPath) == "" {
+		return false
+	}
+	for key, value := range args {
+		if _, known := knownCommentFields[key]; !known {
+			return false
+		}
+		if _, ok := value.(string); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeCommentPath(p string) string {
